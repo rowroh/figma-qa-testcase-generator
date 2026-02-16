@@ -28,7 +28,6 @@ import os
 from datetime import datetime
 from urllib.parse import urlparse, parse_qs
 from typing import Dict, List, Any, Optional
-import anthropic
 from dotenv import load_dotenv
 import re
 
@@ -36,16 +35,44 @@ import re
 load_dotenv()
 
 class FigmaTestCaseGeneratorV2:
-    def __init__(self):
+    def __init__(self, llm_provider: str = "anthropic"):
+        """
+        LLM Provider 초기화
+        llm_provider: "anthropic", "openai", "gemini"
+        """
         self.figma_token = os.getenv("FIGMA_TOKEN")
-        self.anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
+        self.llm_provider = llm_provider
         
         if not self.figma_token:
             raise ValueError("FIGMA_TOKEN 환경변수가 설정되지 않았습니다.")
-        if not self.anthropic_api_key:
-            raise ValueError("ANTHROPIC_API_KEY 환경변수가 설정되지 않았습니다.")
         
-        self.client = anthropic.Anthropic(api_key=self.anthropic_api_key)
+        # LLM 클라이언트 초기화
+        if llm_provider == "anthropic":
+            import anthropic
+            self.anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
+            if not self.anthropic_api_key:
+                raise ValueError("ANTHROPIC_API_KEY 환경변수가 설정되지 않았습니다.")
+            self.client = anthropic.Anthropic(api_key=self.anthropic_api_key)
+            self.model = "claude-sonnet-4-20250514"
+            
+        elif llm_provider == "openai":
+            from openai import OpenAI
+            self.openai_api_key = os.getenv("OPENAI_API_KEY")
+            if not self.openai_api_key:
+                raise ValueError("OPENAI_API_KEY 환경변수가 설정되지 않았습니다.")
+            self.client = OpenAI(api_key=self.openai_api_key)
+            self.model = "gpt-4-turbo"
+            
+        elif llm_provider == "gemini":
+            import google.generativeai as genai
+            self.gemini_api_key = os.getenv("GEMINI_API_KEY")
+            if not self.gemini_api_key:
+                raise ValueError("GEMINI_API_KEY 환경변수가 설정되지 않았습니다.")
+            genai.configure(api_key=self.gemini_api_key)
+            self.client = genai.GenerativeModel('gemini-pro')
+            self.model = "gemini-pro"
+        else:
+            raise ValueError(f"지원하지 않는 LLM: {llm_provider}. anthropic, openai, gemini 중 선택하세요.")
         
         # 거래소 특화 키워드 정의
         self.priority_keywords = {
@@ -67,6 +94,35 @@ class FigmaTestCaseGeneratorV2:
                 '공유', '내보내기', '히스토리'
             ]
         }
+    
+    def _call_llm(self, prompt: str, max_tokens: int = 8000) -> str:
+        """
+        통합 LLM 호출 메서드
+        """
+        try:
+            if self.llm_provider == "anthropic":
+                message = self.client.messages.create(
+                    model=self.model,
+                    max_tokens=max_tokens,
+                    messages=[{"role": "user", "content": prompt}]
+                )
+                return message.content[0].text
+                
+            elif self.llm_provider == "openai":
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[{"role": "user", "content": prompt}],
+                    max_tokens=max_tokens,
+                    temperature=0.7
+                )
+                return response.choices[0].message.content
+                
+            elif self.llm_provider == "gemini":
+                response = self.client.generate_content(prompt)
+                return response.text
+                
+        except Exception as e:
+            raise Exception(f"LLM 호출 실패 ({self.llm_provider}): {str(e)}")
     
     def parse_figma_url(self, figma_url: str) -> Dict[str, Any]:
         """Figma URL 파싱"""
@@ -256,13 +312,7 @@ JSON 형식으로 출력:
 }}"""
 
         try:
-            message = self.client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=8000,
-                messages=[{"role": "user", "content": prompt}]
-            )
-            
-            response_text = message.content[0].text
+            response_text = self._call_llm(prompt, max_tokens=8000)
             screen_map = self._extract_json(response_text)
             
             return {
@@ -481,13 +531,7 @@ JSON 형식으로 **상세하게** 출력:
 **중요**: 각 범주를 요약하지 말고 모든 항목을 구체적으로 나열하세요."""
 
         try:
-            message = self.client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=16000,
-                messages=[{"role": "user", "content": prompt}]
-            )
-            
-            response_text = message.content[0].text
+            response_text = self._call_llm(prompt, max_tokens=16000)
             checklist = self._extract_json(response_text)
             
             return {
@@ -563,13 +607,7 @@ JSON 배열 출력:
 - 테스트 단계는 3-7단계로 구체적으로"""
 
         try:
-            message = self.client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=16000,
-                messages=[{"role": "user", "content": prompt}]
-            )
-            
-            response_text = message.content[0].text
+            response_text = self._call_llm(prompt, max_tokens=16000)
             testcases = self._extract_json(response_text)
             
             # 우선순위 자동 제안 적용
@@ -706,13 +744,7 @@ JSON 출력:
 }}"""
 
         try:
-            message = self.client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=8000,
-                messages=[{"role": "user", "content": prompt}]
-            )
-            
-            response_text = message.content[0].text
+            response_text = self._call_llm(prompt, max_tokens=8000)
             validation = self._extract_json(response_text)
             
             return {
@@ -889,17 +921,115 @@ def main():
     - ✅ 우선순위 자동 제안
     - ✅ 플랫폼별 커버리지 분석
     - ✅ 중복 제거 및 누락 방지
+    - ✅ **3가지 LLM 지원** (Claude, GPT-4, Gemini)
     """)
     
     # 세션 상태 초기화
     if 'step' not in st.session_state:
         st.session_state.step = 1
-    if 'generator' not in st.session_state:
+    
+    # LLM 선택 (사이드바)
+    with st.sidebar:
+        st.header("⚙️ 설정")
+        
+        llm_provider = st.selectbox(
+            "🤖 LLM 선택",
+            options=["anthropic", "openai", "gemini"],
+            format_func=lambda x: {
+                "anthropic": "🔵 Anthropic Claude (추천)",
+                "openai": "🟢 OpenAI GPT-4",
+                "gemini": "🔴 Google Gemini (무료)"
+            }[x],
+            help="테스트케이스 생성에 사용할 AI 모델을 선택하세요"
+        )
+        
+        # LLM 정보 표시
+        llm_info = {
+            "anthropic": {
+                "model": "Claude Sonnet 4",
+                "cost": "$0.10-0.30/플로우",
+                "quality": "⭐⭐⭐⭐⭐",
+                "speed": "⚡⚡⚡⚡"
+            },
+            "openai": {
+                "model": "GPT-4 Turbo",
+                "cost": "$0.15-0.35/플로우",
+                "quality": "⭐⭐⭐⭐⭐",
+                "speed": "⚡⚡⚡"
+            },
+            "gemini": {
+                "model": "Gemini Pro",
+                "cost": "무료 (1500회/일)",
+                "quality": "⭐⭐⭐⭐",
+                "speed": "⚡⚡⚡⚡"
+            }
+        }
+        
+        info = llm_info[llm_provider]
+        st.info(f"""
+**모델**: {info['model']}  
+**비용**: {info['cost']}  
+**품질**: {info['quality']}  
+**속도**: {info['speed']}
+        """)
+        
+        st.divider()
+        
+        st.markdown("""
+### 📋 필요한 API 키
+        
+**선택한 LLM에 따라 필요:**
+- 🔵 **Claude**: `ANTHROPIC_API_KEY`
+- 🟢 **GPT-4**: `OPENAI_API_KEY`
+- 🔴 **Gemini**: `GEMINI_API_KEY`
+        
+**공통 필수:**
+- 🎨 **Figma**: `FIGMA_TOKEN`
+        
+`.env` 파일에 설정해주세요.
+        """)
+    
+    if 'generator' not in st.session_state or st.session_state.get('llm_provider') != llm_provider:
         try:
-            st.session_state.generator = FigmaTestCaseGeneratorV2()
+            st.session_state.generator = FigmaTestCaseGeneratorV2(llm_provider=llm_provider)
+            st.session_state.llm_provider = llm_provider
         except ValueError as e:
             st.error(f"❌ {str(e)}")
-            st.info("💡 .env 파일에 FIGMA_TOKEN과 ANTHROPIC_API_KEY를 설정해주세요.")
+            st.info("💡 .env 파일에 필요한 API 키를 설정해주세요.")
+            
+            # API 키 발급 링크
+            with st.expander("🔑 API 키 발급 방법"):
+                if llm_provider == "anthropic":
+                    st.markdown("""
+**Anthropic Claude API**
+1. https://console.anthropic.com 접속
+2. "API Keys" → "Create Key"
+3. `.env` 파일에 추가:
+   ```
+   ANTHROPIC_API_KEY=sk-ant-api03-...
+   ```
+                    """)
+                elif llm_provider == "openai":
+                    st.markdown("""
+**OpenAI GPT-4 API**
+1. https://platform.openai.com 접속
+2. "API Keys" → "Create new secret key"
+3. `.env` 파일에 추가:
+   ```
+   OPENAI_API_KEY=sk-proj-...
+   ```
+                    """)
+                elif llm_provider == "gemini":
+                    st.markdown("""
+**Google Gemini API**
+1. https://ai.google.dev 접속
+2. "Get API Key" 클릭
+3. `.env` 파일에 추가:
+   ```
+   GEMINI_API_KEY=AIza...
+   ```
+**무료 티어**: 하루 1500 요청 가능!
+                    """)
             st.stop()
     
     # 프로그레스 바
