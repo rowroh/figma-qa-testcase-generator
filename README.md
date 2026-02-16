@@ -51,7 +51,9 @@ streamlit run figma_testcase_generator_v2.py
 
 ## 🌟 특징
 
-### V2 (거래소 특화)
+### V2 (거래소 특화) ⭐ NEW!
+- **3가지 LLM 지원**: Claude, GPT-4, Gemini 선택 가능
+- **무료 옵션**: Gemini (하루 1500 요청 무료!)
 - **6단계 파이프라인**: Screen Map → Checklist → Test Cases → Validation → Report
 - **8범주 완전 커버**: 신규 Figma 영역, 기능, 플로우, 우선순위, 플랫폼, 접근성, 엣지케이스, 질문
 - **거래소 특화**: 금액/수량 경계값, 주문/체결/청산, API 연동, 2FA/KYC
@@ -67,22 +69,61 @@ streamlit run figma_testcase_generator_v2.py
 
 ## 📦 설치
 
-### 1. 필수 패키지
+### 1️⃣ 저장소 복제
+
 ```bash
-pip3 install streamlit anthropic requests pandas openpyxl python-dotenv
+git clone https://github.com/rowroh/figma-qa-testcase-generator.git
+cd figma-qa-testcase-generator
+git checkout v2
 ```
 
-### 2. API 키 설정
+### 2️⃣ 환경 설정 (.env 파일)
+
 ```bash
-# .env 파일 생성
-cat > .env << EOF
+# .env 템플릿 복사
+cp .env.example .env
+
+# .env 파일 편집
+open .env  # macOS
+# 또는
+nano .env  # Linux/Windows
+```
+
+**최소 설정** (Figma + LLM 1개):
+```bash
+# 필수
 FIGMA_TOKEN=figd_your_figma_token_here
-ANTHROPIC_API_KEY=sk-ant-api-proj-your_key_here
-EOF
+
+# 아래 3개 중 1개만 선택
+GEMINI_API_KEY=AIza...         # 무료! (추천)
+ANTHROPIC_API_KEY=sk-ant-...   # 또는
+OPENAI_API_KEY=sk-proj-...     # 또는
 ```
 
-- **Figma 토큰**: https://www.figma.com/developers/api#access-tokens
-- **Anthropic API 키**: https://console.anthropic.com
+**API 키 발급**:
+- **Figma**: https://www.figma.com/developers/api#access-tokens
+- **Gemini** (무료!): https://ai.google.dev
+- **Claude**: https://console.anthropic.com
+- **GPT-4**: https://platform.openai.com
+
+> 💡 **자세한 설정 방법**: [SETUP.md](SETUP.md)
+
+### 3️⃣ 패키지 설치
+
+**전체 설치** (모든 LLM 지원):
+```bash
+pip3 install -r requirements.txt
+```
+
+**선택 설치** (사용할 LLM만):
+```bash
+pip3 install streamlit pandas openpyxl python-dotenv requests
+pip3 install google-generativeai  # Gemini (무료)
+# 또는
+pip3 install anthropic            # Claude
+# 또는
+pip3 install openai               # GPT-4
+```
 
 ---
 
